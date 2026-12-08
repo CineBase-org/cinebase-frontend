@@ -1,5 +1,5 @@
 import { useNavigate } from 'react-router-dom';
-import type { MovieListItem } from '../../../../../../api/movies';
+import type { MovieListItem } from '../../../../../../types';
 import styles from './MoreLikeMoviesCard.module.scss';
 import { Star } from 'lucide-react';
 

@@ -1,11 +1,12 @@
 import { useState, type FormEvent, useRef } from 'react';
+import { useMutation } from '@tanstack/react-query';
 import { useNavigate } from 'react-router-dom';
-import { useAuth, type User } from '../../contexts/AuthContext';
+import { useAuth } from '../../contexts/AuthContext';
 import { LogOut, MapPin, Calendar, FileText, Edit, X, Save, UploadCloud } from 'lucide-react';
 
 import styles from './UserPage.module.scss';
 import { UserAvatar } from '../../components/UserAvatar';
-import { apiFetch } from '../../api/client';
+import { updateCurrentUser } from '../../api/user';
 import { UserSubscriptionSection } from './components/UserSubscriptionSection';
 
 export const UserPage = () => {
@@ -13,9 +14,6 @@ export const UserPage = () => {
     const navigate = useNavigate();
 
     const [isEditing, setIsEditing] = useState(false);
-    const [isLoading, setIsLoading] = useState(false);
-    const [error, setError] = useState<string | null>(null);
-
 
     const [avatarFile, setAvatarFile] = useState<File | null>(null);
     const [previewUrl, setPreviewUrl] = useState<string | null>(null);
@@ -29,6 +27,26 @@ export const UserPage = () => {
       birth_date: user?.birth_date || '',
       bio: user?.bio || '',
     });
+
+    const updateProfileMutation = useMutation({
+      mutationFn: updateCurrentUser,
+      onSuccess: (updatedUser) => {
+        updateUser(updatedUser);
+        setIsEditing(false);
+        setAvatarFile(null);
+        setPreviewUrl(null);
+      },
+      onError: (err: unknown) => {
+        console.error("Update error:", err);
+      },
+    });
+
+    const isLoading = updateProfileMutation.isPending;
+    const error = updateProfileMutation.isError
+      ? updateProfileMutation.error instanceof Error
+        ? updateProfileMutation.error.message
+        : "Failed to update profile. Check the entered data."
+      : null;
 
     const handleLogout = () => {
         logout();
@@ -47,7 +65,7 @@ export const UserPage = () => {
         });
         setAvatarFile(null);
         setPreviewUrl(null);
-        setError(null);
+        updateProfileMutation.reset();
       }
       setIsEditing(!isEditing);
     };
@@ -68,10 +86,8 @@ export const UserPage = () => {
       }
     };
 
-    const handleSubmit = async (e: FormEvent) => {
+    const handleSubmit = (e: FormEvent) => {
       e.preventDefault();
-      setIsLoading(true);
-      setError(null);
 
       const submitData = new FormData();
       
@@ -85,27 +101,7 @@ export const UserPage = () => {
         submitData.append('avatar', avatarFile);
       }
 
-      try {
-        const updatedUser = await apiFetch<User>("/api/user/me/", {
-          method: "PATCH",
-          body: submitData,
-        });
-
-        updateUser(updatedUser);
-        setIsEditing(false);
-        setAvatarFile(null);
-        setPreviewUrl(null);
-        
-      } catch (err: unknown) {
-        console.error("Update error:", err);
-        if (err instanceof Error) {
-           setError(err.message);
-        } else {
-           setError("Failed to update profile. Check the entered data.");
-        }
-      } finally {
-        setIsLoading(false);
-      }
+      updateProfileMutation.mutate(submitData);
     };
 
     if (!user) {

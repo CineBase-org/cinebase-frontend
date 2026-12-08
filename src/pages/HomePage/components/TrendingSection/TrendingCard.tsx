@@ -2,13 +2,13 @@ import { Star } from "lucide-react";
 import { Link } from "react-router-dom";
 
 import { usePosterUrl } from "../../../../hooks/usePosterUrl";
-import type { Film } from "../../../../types/Film";
+import type { MovieListItem } from "../../../../types";
 import { getYear } from "../../../../utils/movie";
 
 import styles from "./TrendingCard.module.scss";
 
 interface Props {
-    film: Film;
+    film: MovieListItem;
 }
 
 export const TrendingCard = ({ film }: Props) => {

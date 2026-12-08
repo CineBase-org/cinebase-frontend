@@ -1,7 +1,7 @@
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 import styles from './MoreLikeMovie.module.scss';
 import { useRef } from 'react';
-import type { MovieListItem } from '../../../../api/movies';
+import type { MovieListItem } from '../../../../types';
 import { MoreLikeMoviesCard } from './components/MoreLikeMoviesCard'; 
 
 type Props = {

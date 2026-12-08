@@ -1,27 +1,23 @@
-import { useState } from 'react';
-import { apiFetch } from '../../../../api/client';
+import { useMutation } from '@tanstack/react-query';
+import { createBillingPortalSession } from '../../../../api/payments';
 import { CreditCard, ExternalLink, Loader2 } from 'lucide-react';
 import styles from './UserSubscriptionSection.module.scss';
 
 
 export const UserSubscriptionSection = () => {
-  const [isLoading, setIsLoading] = useState(false);
-
-  const handleManageSubscription = async () => {
-    setIsLoading(true);
-    try {
-      const response = await apiFetch<{ url: string }>('/api/payments/portal/', {
-        method: 'POST',
-      });
+  const portalMutation = useMutation({
+    mutationFn: createBillingPortalSession,
+    onSuccess: (response) => {
       if (response.url) {
         window.location.href = response.url;
       }
-    } catch (error) {
+    },
+    onError: (error) => {
       console.error("Failed to open billing portal:", error);
-    } finally {
-      setIsLoading(false);
-    }
-  };
+    },
+  });
+
+  const isLoading = portalMutation.isPending;
 
   return (
     <div className={styles.subscriptionCard}>
@@ -33,7 +29,7 @@ export const UserSubscriptionSection = () => {
         Manage your payment method, view your transaction history, or cancel your subscription via the secure Stripe portal.
       </p>
       <button
-        onClick={handleManageSubscription}
+        onClick={() => portalMutation.mutate()}
         disabled={isLoading}
         className={styles.portalButton}
       >

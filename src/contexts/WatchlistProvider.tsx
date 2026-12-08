@@ -1,114 +1,124 @@
 import {
   useCallback,
   useMemo,
-  useReducer,
-  useRef,
-  useEffect,
+  useState,
   type PropsWithChildren,
 } from "react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
-import {
-  WatchlistContext,
-  watchlistReducer,
-  type WatchlistState,
-} from "./WatchlistContext";
+import { WatchlistContext } from "./WatchlistContext";
 import { analytics } from "../services/analytics";
-import { apiFetch } from "../api/client";
-import { useAuth } from "../contexts/AuthContext"; 
+import { addToWatchlist, getWatchlist, removeFromWatchlist } from "../api/user";
+import { useAuth } from "../contexts/AuthContext";
 
-const initialState: WatchlistState = { movieIds: [], hasError: false };
-
-interface WatchlistMovie {
-  id: number;
-}
+const EMPTY_MOVIE_IDS: number[] = [];
+const WATCHLIST_QUERY_KEY = ["watchlist"] as const;
 
 export const WatchlistProvider = ({ children }: PropsWithChildren) => {
   const { isAuthenticated } = useAuth();
-  const [state, dispatch] = useReducer(watchlistReducer, initialState);
-  const movieIdsRef = useRef(state.movieIds);
+  const queryClient = useQueryClient();
+  const [hasAuthError, setHasAuthError] = useState(false);
 
-  useEffect(() => {
-      const fetchWatchlist = async () => {
-          if (!isAuthenticated) {
-              movieIdsRef.current = [];
-              dispatch({ type: "replace", movieIds: [] });
-              return;
-          }
+  const { data: fetchedMovieIds } = useQuery({
+    queryKey: WATCHLIST_QUERY_KEY,
+    queryFn: async () => {
+      const response = await getWatchlist();
+      return response.map((movie) => movie.id);
+    },
+    enabled: isAuthenticated,
+  });
 
-          try {
-              const response = await apiFetch<WatchlistMovie[]>('/api/watchlist/', { 
-                  method: 'GET' 
-              });
-              
-              const ids = response.map((movie) => movie.id);
+  const movieIds = isAuthenticated
+    ? (fetchedMovieIds ?? EMPTY_MOVIE_IDS)
+    : EMPTY_MOVIE_IDS;
 
-              movieIdsRef.current = ids;
-              dispatch({ type: "replace", movieIds: ids });
-          } catch (error) {
-              console.error("Failed to fetch initial watchlist:", error);
-          }
-      };
+  const {
+    mutate: toggleWatchlistMovie,
+    isError: isMutationError,
+    reset: resetMutationError,
+  } = useMutation({
+    mutationFn: async ({
+      movieId,
+      exists,
+    }: {
+      movieId: number;
+      exists: boolean;
+    }) => {
+      if (exists) {
+        await removeFromWatchlist(movieId);
+      } else {
+        await addToWatchlist(movieId);
+      }
+      return { movieId, exists };
+    },
+    onMutate: async ({ movieId, exists }) => {
+      await queryClient.cancelQueries({ queryKey: WATCHLIST_QUERY_KEY });
 
-      fetchWatchlist();
-  }, [isAuthenticated]);
+      const previousIds =
+        queryClient.getQueryData<number[]>(WATCHLIST_QUERY_KEY) ??
+        EMPTY_MOVIE_IDS;
+      const nextIds = exists
+        ? previousIds.filter((id) => id !== movieId)
+        : [...previousIds, movieId];
+
+      queryClient.setQueryData<number[]>(WATCHLIST_QUERY_KEY, nextIds);
+    },
+    onSuccess: ({ movieId, exists }) => {
+      analytics.track(exists ? "watchlist_remove" : "watchlist_add", {
+        movie_id: movieId,
+      });
+    },
+    onError: (error, { movieId, exists }) => {
+      console.error("Watchlist API error:", error);
+      const currentIds =
+        queryClient.getQueryData<number[]>(WATCHLIST_QUERY_KEY) ??
+        EMPTY_MOVIE_IDS;
+      const rolledBackIds = exists
+        ? currentIds.includes(movieId)
+          ? currentIds
+          : [...currentIds, movieId]
+        : currentIds.filter((id) => id !== movieId);
+
+      queryClient.setQueryData<number[]>(WATCHLIST_QUERY_KEY, rolledBackIds);
+    },
+  });
 
   const toggleMovie = useCallback(
-      (movieId: number) => {
-          if (!isAuthenticated) {
-              dispatch({ type: "error" });
-              return false;
-          }
+    (movieId: number) => {
+      if (!isAuthenticated) {
+        setHasAuthError(true);
+        return false;
+      }
 
-          const exists = movieIdsRef.current.includes(movieId);
-          
-          const nextMovieIds = exists ?
-              movieIdsRef.current.filter((id) => id !== movieId) :
-              [...movieIdsRef.current, movieId];
+      setHasAuthError(false);
+      resetMutationError();
 
-          movieIdsRef.current = nextMovieIds;
-          dispatch({ type: "replace", movieIds: nextMovieIds });
+      const currentIds =
+        queryClient.getQueryData<number[]>(WATCHLIST_QUERY_KEY) ?? movieIds;
+      const exists = currentIds.includes(movieId);
 
-          const performApiCall = async () => {
-              try {
-                  if (exists) {
-                      await apiFetch(`/api/movies/${movieId}/watchlist/`, { 
-                          method: 'DELETE' 
-                      });
-                      analytics.track('watchlist_remove', { movie_id: movieId });
-                  } else {
-                      await apiFetch(`/api/movies/${movieId}/watchlist/`, { 
-                          method: 'PUT' 
-                      });
-                      analytics.track('watchlist_add', { movie_id: movieId });
-                  }
-              } catch (error) {
-                  console.error("Watchlist API error:", error);
-                  // Відкат (rollback) у разі помилки
-                  const rolledBackIds = exists ?
-                      [...movieIdsRef.current, movieId] : 
-                      movieIdsRef.current.filter((id) => id !== movieId);
-                      
-                  movieIdsRef.current = rolledBackIds;
-                  dispatch({ type: "replace", movieIds: rolledBackIds });
-                  dispatch({ type: "error" });
-              }
-          };
-
-          performApiCall();
-
-          return true;
-      },
-      [isAuthenticated]
+      toggleWatchlistMovie({ movieId, exists });
+      return true;
+    },
+    [
+      isAuthenticated,
+      movieIds,
+      queryClient,
+      resetMutationError,
+      toggleWatchlistMovie,
+    ],
   );
 
+  const hasError = isAuthenticated ? isMutationError : hasAuthError;
+
   const value = useMemo(
-      () => ({ ...state, toggleMovie }),
-      [state, toggleMovie],
+    () => ({ movieIds, hasError, toggleMovie }),
+    [movieIds, hasError, toggleMovie],
   );
 
   return (
-      <WatchlistContext.Provider value={value}>
-          {children}
-      </WatchlistContext.Provider>
+    <WatchlistContext.Provider value={value}>
+      {children}
+    </WatchlistContext.Provider>
   );
 };

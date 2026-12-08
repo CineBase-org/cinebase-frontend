@@ -1,17 +1,10 @@
-import { useEffect, useState } from "react";
+import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { useParams, useSearchParams } from "react-router-dom";
 import { ChevronLeft, ChevronRight } from "lucide-react";
-import { type MovieListItem, type PaginatedResponse } from "../../api/movies";
-import { apiFetch } from "../../api/client";
+import { getMovies } from "../../api/movies";
+import { getPersonById } from "../../api/people";
 import { FilmList } from "../../components/FilmList";
 import styles from './ActorPage.module.scss';
-
-interface PersonDetails {
-  id: number;
-  name: string;
-  profile_path: string | null;
-  movies_count: number;
-}
 
 export const ActorPage = () => {
   const { id } = useParams<{ id: string }>();
@@ -19,38 +12,27 @@ export const ActorPage = () => {
 
   const page = Math.max(1, Number(searchParams.get("page")) || 1);
 
-  const [person, setPerson] = useState<PersonDetails | null>(null);
-  const [movies, setMovies] = useState<MovieListItem[]>([]);
-  const [totalCount, setTotalCount] = useState(0);
-  const [isLoading, setIsLoading] = useState(true);
-  const [isError, setIsError] = useState<string | null>(null);
+  const personQuery = useQuery({
+    queryKey: ["person", id],
+    queryFn: () => getPersonById(id!),
+    enabled: Boolean(id),
+  });
 
-  useEffect(() => {
-    const fetchActorData = async () => {
-      try {
-        setIsLoading(true);
-        setIsError(null);
+  const moviesQuery = useQuery({
+    queryKey: ["actorMovies", id, page],
+    queryFn: () => getMovies({ actor: id, page }),
+    enabled: Boolean(id),
+    placeholderData: keepPreviousData,
+  });
 
-        const [personData, moviesData] = await Promise.all([
-          apiFetch<PersonDetails>(`/api/people/${id}/`),
-          apiFetch<PaginatedResponse<MovieListItem>>(`/api/movies/?actor=${id}&page=${page}`)
-        ]);
-
-        setPerson(personData);
-        setMovies(moviesData.results);
-        setTotalCount(moviesData.count);
-      } catch (error) {
-        console.error("Failed to load actor page data:", error);
-        setIsError("Failed to load information about the actor.");
-      } finally {
-        setIsLoading(false);
-      }
-    };
-
-    if (id) {
-      fetchActorData();
-    }
-  }, [id, page]);
+  const person = personQuery.data ?? null;
+  const movies = moviesQuery.data?.results ?? [];
+  const totalCount = moviesQuery.data?.count ?? 0;
+  const isLoading = personQuery.isLoading || moviesQuery.isLoading;
+  const isError =
+    personQuery.isError || moviesQuery.isError
+      ? "Failed to load information about the actor."
+      : null;
 
   const filmsPerPage = 14; 
   const totalPages = Math.ceil(totalCount / filmsPerPage) || 1;

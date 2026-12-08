@@ -1,9 +1,9 @@
-import type { Film } from '../../types/Film';
+import type { MovieListItem } from '../../types';
 import { FilmCard } from '../FilmCard';
 import styles from './FilmList.module.scss';
 
 type Props = {
-  films: Film[];
+  films: MovieListItem[];
 };
 
 export const FilmList = ({ films }: Props) => {

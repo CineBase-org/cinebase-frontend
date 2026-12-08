@@ -1,66 +1,40 @@
-
-import { useEffect, useState } from 'react';
-import {
-  getMovies,
-  type MovieListItem,
-  type MovieDetail,
-} from '../../../api/movies';
+import { useQuery } from '@tanstack/react-query';
+import { getMovies } from '../../../api/movies';
+import type { MovieDetail, MovieListItem } from '../../../types';
 
 export const useSimilarMovies = (movie: MovieDetail | null) => {
-  const [movies, setMovies] = useState<MovieListItem[]>([]);
+  const { data } = useQuery({
+    queryKey: ['similarMovies', movie?.id],
+    enabled: Boolean(movie),
+    queryFn: async (): Promise<MovieListItem[]> => {
+      if (!movie) return [];
 
-  useEffect(() => {
-    if (!movie) {
-      return;
-    }
+      const firstPage = await getMovies({ page: 1 });
+      const pageSize = firstPage.results.length;
 
-    let isCancelled = false;
-
-    
-    const loadSimilarMovies = async () => {
-      try {
-        const firstPage = await getMovies({ page: 1 });
-        const pageSize = firstPage.results.length;
-
-        if (pageSize === 0) {
-          return;
-        }
-
-        const totalPages = Math.ceil(firstPage.count / pageSize);
-        const randomPage = Math.floor(Math.random() * totalPages) + 1;
-
-        const { results } =
-          randomPage === 1
-            ? firstPage
-            : await getMovies({ page: randomPage });
-
-        const similarMovies = results
-          .filter((item) => item.id !== movie.id)
-          .filter((item) =>
-            item.genres.some((genre) =>
-              movie.genres.some((g) => g.name === genre),
-            ),
-          )
-          .sort(() => Math.random() - 0.5)
-          .slice(0, 10);
-
-        if (!isCancelled) {
-          setMovies(similarMovies);
-        }
-      } catch {
-        if (!isCancelled) {
-          setMovies([]);
-        }
+      if (pageSize === 0) {
+        return [];
       }
-    };
 
+      const totalPages = Math.ceil(firstPage.count / pageSize);
+      const randomPage = Math.floor(Math.random() * totalPages) + 1;
 
-    loadSimilarMovies();
+      const { results } =
+        randomPage === 1
+          ? firstPage
+          : await getMovies({ page: randomPage });
 
-    return () => {
-      isCancelled = true;
-    };
-  }, [movie]);
+      return results
+        .filter((item) => item.id !== movie.id)
+        .filter((item) =>
+          item.genres.some((genre) =>
+            movie.genres.some((g) => g.name === genre),
+          ),
+        )
+        .sort(() => Math.random() - 0.5)
+        .slice(0, 10);
+    },
+  });
 
-  return movies;
+  return data ?? [];
 };

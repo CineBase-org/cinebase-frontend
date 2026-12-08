@@ -1,6 +1,6 @@
 import { useRef } from 'react';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
-import type { MovieCastMember } from '../../../../api/movies';
+import type { MovieCastMember } from '../../../../types';
 import styles from './Cast&CrewMovie.module.scss';
 import { Link } from 'react-router-dom';
 

@@ -1,4 +1,5 @@
 import { useState, useRef, useEffect } from "react";
+import { useMutation } from "@tanstack/react-query";
 import clsx from "clsx";
 
 import { StarRating } from "../../../../components/StarRating";
@@ -7,7 +8,7 @@ import { useUserRating } from "../../hooks/useUserRating";
 import styles from "./RatingSection.module.scss";
 import { useAuth } from "../../../../contexts/AuthContext";
 import { useNavigate, useLocation } from "react-router-dom";
-import { apiFetch } from "../../../../api/client"; 
+import { rateMovie } from "../../../../api/movies";
 import { analytics } from "../../../../services/analytics";
 
 const LABELS = ["Terrible", "Poor", "Okay", "Good", "Great"] as const;
@@ -63,33 +64,32 @@ export const RatingSection = ({
 
   const feedbackValue = hovered ?? userRating;
 
-  const handleRatingChange = async (newRating: number) => {
+  const ratingMutation = useMutation({
+    mutationFn: (newRating: number) => rateMovie(movieId, newRating),
+    onMutate: (newRating) => {
+      const previousRating = userRating;
+      setRating(newRating);
+      return { previousRating };
+    },
+    onSuccess: (_data, newRating) => {
+      analytics.track('movie_rate', {
+        movie_id: movieId,
+        properties: { score: newRating }
+      });
+    },
+    onError: (error, _newRating, context) => {
+      console.error("Failed to send rating to backend:", error);
+      setRating(context?.previousRating ?? 0);
+    },
+  });
+
+  const handleRatingChange = (newRating: number) => {
     if (!isAuthenticated) {
       navigate("/login", { state: { from: location.pathname } });
       return;
     }
 
-    const previousRating = userRating; 
-    setRating(newRating);
-
-    try {
-      await apiFetch(`/api/movies/${movieId}/rating/`, {
-        method: 'PUT',
-        headers: {
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({ score: newRating }),
-      });
-      
-      analytics.track('movie_rate', {
-        movie_id: movieId,
-        properties: { score: newRating }
-      });
-      
-    } catch (error) {
-      console.error("Failed to send rating to backend:", error);
-      setRating(previousRating ?? 0);
-    }
+    ratingMutation.mutate(newRating);
   };
 
   return (

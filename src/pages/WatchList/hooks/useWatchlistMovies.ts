@@ -1,5 +1,6 @@
 import { useQueries } from "@tanstack/react-query"
-import { getMovieById, type MovieListItem } from "../../../api/movies"
+import { getMovieById } from "../../../api/movies"
+import type { MovieListItem } from "../../../types"
 
 export const useWatchlistMovies = (moviesId: number[]) => {
   const queries = useQueries({

@@ -1,4 +1,5 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
+import { useMutation, useQuery } from '@tanstack/react-query';
 
 import styles from './MovierPicker.module.scss';
 import { Brain, Coffee, Film, Heart, Smile, Zap } from 'lucide-react';
@@ -7,8 +8,10 @@ import { MoodStep, type Moodoption } from './components/MoodStep';
 import { YearStep } from './components/YearStep';
 import { RatingStep } from './components/RatingStep';
 import { SurpriseCard } from './components/SurpriseCard';
-import { apiFetch } from '../../api/client';
-import type { PickedMovie } from '../../types/movies';
+import { ApiError } from '../../api/client';
+import { getGenres, pickRandomMovie } from '../../api/movies';
+import { createCheckoutSession } from '../../api/payments';
+import type { RandomMoviePickerParams } from '../../types';
 import { PreferencesSummary } from './components/PreferencesSummary';
 import { analytics } from '../../services/analytics';
 import { MoviePickerPaywall } from './components/MoviePickerPaywal';
@@ -20,11 +23,6 @@ const GENRES = [
   'Comedy', 'Thriller', 'Mystery', 'Animation', 'Fantasy', 
   'Horror', 'Crime', 'Romance', 'Documentary', 'War', 'Western', 'History'
 ];
-
-interface ApiGenre {
-  id: number;
-  name: string;
-}
 
 const normalizeGenreName = (name: string): string => {
   if (name === 'Science Fiction') return 'Sci-Fi';
@@ -48,62 +46,65 @@ const MOOD_MAP: Record<string, string[]> = {
 };
 
 export const MoviePicker = () => {
-  const [genreNameToId, setGenreNameToId] = useState<Record<string, number>>({});
-  const [isGenresLoading, setIsGenresLoading] = useState(true);
   const [selectedGenres, setSelectedGenres] = useState<string[]>([]);
   const [selectedMood, setSelectedMood] = useState<string>('');
   const [yearRange, setYearRange] = useState<[number, number]>(DEFAULT_YEARS);
   const [minRating, setMinRating] = useState<number>(0);
-
-  const [pickedMovie, setPickedMovie] = useState<PickedMovie | null>(null);
-  const [isLoading, setIsLoading] = useState(false);
-  const [isError, setIsError] = useState<string | null>(null);
   const [isSubscriptionRequired, setIsSubscriptionRequired] = useState(false);
 
-  useEffect(() => {
-    let isMounted = true;
+  const { data: genreNameToId = {}, isLoading: isGenresLoading } = useQuery({
+    queryKey: ['genres'],
+    queryFn: async () => {
+      const list = await getGenres();
+      const map: Record<string, number> = {};
 
-    const loadGenres = async () => {
-      try {
-        const response = await apiFetch<ApiGenre[] | { results: ApiGenre[] }>('/api/genres/');
-        if (!isMounted) return;
-
-        const list = Array.isArray(response) ? response : (response?.results ?? []);
-        const map: Record<string, number> = {};
-
-        for (const item of list) {
-          map[normalizeGenreName(item.name)] = item.id;
-          map[item.name] = item.id;
-        }
-
-        setGenreNameToId(map);
-      } catch (error) {
-        console.error('Failed to load genres:', error);
-      } finally {
-        if (isMounted) {
-          setIsGenresLoading(false);
-        }
+      for (const item of list) {
+        map[normalizeGenreName(item.name)] = item.id;
+        map[item.name] = item.id;
       }
-    };
 
-    loadGenres();
+      return map;
+    },
+    staleTime: Infinity,
+  });
 
-    return () => {
-      isMounted = false;
-    };
-  }, []);
-
-  const handleCheckout = async () => {
-    try {
-      const response = await apiFetch<{ url: string }>('/api/payments/checkout/', {
-        method: 'POST',
-      });
+  const checkoutMutation = useMutation({
+    mutationFn: createCheckoutSession,
+    onSuccess: (response) => {
       if (response.url) {
         window.location.href = response.url;
       }
-    } catch (error) {
-      console.error("Failed to start checkout:", error);
-    }
+    },
+    onError: (error) => {
+      console.error('Failed to start checkout:', error);
+    },
+  });
+
+  const pickMovieMutation = useMutation({
+    mutationFn: pickRandomMovie,
+    onSuccess: () => {
+      setIsSubscriptionRequired(false);
+    },
+    onError: (err: unknown) => {
+      console.error('Error fetching random movie:', err);
+
+      if (err instanceof ApiError && err.status === 401) {
+        window.location.href = '/login';
+      } else if (err instanceof ApiError && err.status === 403 && err.code === 'subscription_required') {
+        setIsSubscriptionRequired(true);
+      }
+    },
+  });
+
+  const pickedMovie = pickMovieMutation.isError ? null : (pickMovieMutation.data ?? null);
+  const isLoading = pickMovieMutation.isPending;
+  const isError =
+    pickMovieMutation.isError && !isSubscriptionRequired
+      ? 'No movies found matching your criteria. Try expanding your filters.'
+      : null;
+
+  const handleCheckout = () => {
+    checkoutMutation.mutate();
   };
 
   const moodBaseGenres = selectedMood ? (MOOD_MAP[selectedMood] || []) : [];
@@ -146,14 +147,11 @@ export const MoviePicker = () => {
     setSelectedMood('');
     setYearRange(DEFAULT_YEARS);
     setMinRating(0);
-    setPickedMovie(null);
-    setIsError(null);
+    setIsSubscriptionRequired(false);
+    pickMovieMutation.reset();
   };
 
-  const fetchRandomMovie = async (isSurprise = false) => {
-    setIsLoading(true);
-    setIsError(null);
-
+  const fetchRandomMovie = (isSurprise = false) => {
     if (isSurprise) {
       analytics.track('surprise_me_click');
     } else {
@@ -168,7 +166,7 @@ export const MoviePicker = () => {
       });
     }
 
-    const params = new URLSearchParams();
+    const pickerParams: RandomMoviePickerParams = {};
 
     if (isSurprise !== true) {
       if (effectiveGenres.length > 0) {
@@ -177,41 +175,21 @@ export const MoviePicker = () => {
           .filter((id): id is number => typeof id === 'number');
 
         if (genreIds.length > 0) {
-          params.append('genres', genreIds.join(','));
+          pickerParams.genres = genreIds;
 
           if (selectedGenres.length === 0 && selectedMood) {
-            params.append('genre_match', 'any');
+            pickerParams.genreMatch = 'any';
           }
         }
       }
       if (minRating > 0) {
-        params.append('min_rating', minRating.toString());
+        pickerParams.minRating = minRating;
       }
-      params.append('year_from', yearRange[0].toString());
-      params.append('year_to', yearRange[1].toString());
+      pickerParams.yearFrom = yearRange[0];
+      pickerParams.yearTo = yearRange[1];
     }
 
-    const queryString = params.toString() ? `?${params.toString()}` : '';
-
-    try {
-      const data = await apiFetch<PickedMovie>(`/api/movies/random/${queryString}`);
-      setPickedMovie(data);
-      setIsSubscriptionRequired(false);
-    } catch (err: unknown) {
-      console.error("Error fetching random movie:", err);
-      const errorObj = err as { status?: number; code?: string };
-
-      if (errorObj?.status === 401) {
-        window.location.href = '/login';
-      } else if (errorObj?.status === 403 && errorObj?.code === 'subscription_required') {
-        setIsSubscriptionRequired(true);
-      } else {
-        setPickedMovie(null);
-        setIsError("No movies found matching your criteria. Try expanding your filters.");
-      }
-    } finally {
-      setIsLoading(false);
-    }
+    pickMovieMutation.mutate(pickerParams);
   };
 
   if (isSubscriptionRequired) {

@@ -1,16 +1,16 @@
 import { useState, type FormEvent } from "react";
+import { useMutation } from "@tanstack/react-query";
 import { useAuth } from "../../contexts/AuthContext";
 import { Link, useLocation, useNavigate } from "react-router-dom";
-import { apiFetch } from "../../api/client";
-import type { AuthTokens, User } from "../../contexts/AuthContext";
+import { loginWithCredentials } from "../../api/auth";
+import { getCurrentUser } from "../../api/user";
+import type { AuthCredentials } from "../../types";
 
 import styles from "./Login.module.scss";
 
 export const Login = () => {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
-  const [error, setError] = useState<string | null>(null);
-  const [isLoading, setIsLoading] = useState(false);
 
   const { login } = useAuth();
   const navigate = useNavigate();
@@ -18,30 +18,31 @@ export const Login = () => {
 
   const from = (location.state as { from?: string })?.from || "/catalog";
 
-  const handleSubmit = async (e: FormEvent) => {
-    e.preventDefault();
-    setError(null);
-    setIsLoading(true);
-
-    try {
-      const tokens = await apiFetch<AuthTokens>("/api/user/token/", {
-        method: "POST",
-        body: JSON.stringify({ email, password }),
-      });
+  const loginMutation = useMutation({
+    mutationFn: async (credentials: AuthCredentials) => {
+      const tokens = await loginWithCredentials(credentials);
 
       localStorage.setItem("access_token", tokens.access);
       localStorage.setItem("refresh_token", tokens.refresh);
 
-      const userData = await apiFetch<User>("/api/user/me/");
+      const userData = await getCurrentUser();
+      return { userData, tokens };
+    },
+    onSuccess: ({ userData, tokens }) => {
       login(userData, tokens);
-
       navigate(from, { replace: true });
-    } catch (err) {
+    },
+    onError: (err) => {
       console.error(err);
-      setError("Incorrect email or password");
-    } finally {
-      setIsLoading(false);
-    }
+    },
+  });
+
+  const isLoading = loginMutation.isPending;
+  const error = loginMutation.isError ? "Incorrect email or password" : null;
+
+  const handleSubmit = (e: FormEvent) => {
+    e.preventDefault();
+    loginMutation.mutate({ email, password });
   };
 
   return (
