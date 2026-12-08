@@ -1,8 +1,10 @@
 import { useState, type FormEvent } from 'react';
+import { useMutation } from '@tanstack/react-query';
 import { Link, useNavigate } from 'react-router-dom';
 import { useAuth } from '../../contexts/AuthContext';
-import { apiFetch } from '../../api/client';
-import type { AuthTokens, User } from '../../contexts/AuthContext';
+import { loginWithCredentials, registerUser } from '../../api/auth';
+import { getCurrentUser } from '../../api/user';
+import type { AuthCredentials } from '../../types';
 
 import styles from './Register.module.scss';
 
@@ -10,43 +12,37 @@ export const Register = () => {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
 
-  const [error, setError] = useState<string | null>(null);
-  const [isLoading, setIsLoading] = useState(false);
-
   const { login } = useAuth();
   const navigate = useNavigate();
 
-  const handleSubmit = async (e: FormEvent) => {
-    e.preventDefault();
-    setError(null);
-    setIsLoading(true);
-
-    try {
-      await apiFetch("/api/user/register/", {
-        method: "POST",
-        body: JSON.stringify({
-          email,
-          password,
-        }),
-      });
-
-      const tokens = await apiFetch<AuthTokens>("/api/user/token/", {
-        method: "POST",
-        body: JSON.stringify({ email, password }),
-      });
+  const registerMutation = useMutation({
+    mutationFn: async (credentials: AuthCredentials) => {
+      await registerUser(credentials);
+      const tokens = await loginWithCredentials(credentials);
 
       localStorage.setItem("access_token", tokens.access);
       localStorage.setItem("refresh_token", tokens.refresh);
 
-      const userData = await apiFetch<User>("/api/user/me/");
+      const userData = await getCurrentUser();
+      return { userData, tokens };
+    },
+    onSuccess: ({ userData, tokens }) => {
       login(userData, tokens);
       navigate("/user");
-    } catch (err) {
+    },
+    onError: (err) => {
       console.error(err);
-      setError("Registration error. Check the entered data, or this email already exists.");
-    } finally {
-      setIsLoading(false);
-    }
+    },
+  });
+
+  const isLoading = registerMutation.isPending;
+  const error = registerMutation.isError
+    ? "Registration error. Check the entered data, or this email already exists."
+    : null;
+
+  const handleSubmit = (e: FormEvent) => {
+    e.preventDefault();
+    registerMutation.mutate({ email, password });
   };
 
   return (

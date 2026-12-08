@@ -1,35 +1,14 @@
-import { useEffect, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
 
 import { getPosterUrl } from "../api/images";
 
-interface PosterState {
-    path: string | null;
-    url: string | null;
-}
-
 export const usePosterUrl = (path: string | null) => {
-    const [poster, setPoster] = useState<PosterState>({
-        path: null,
-        url: null,
+    const { data } = useQuery({
+        queryKey: ["posterUrl", path, "w342"],
+        queryFn: () => getPosterUrl(path, "w342"),
+        enabled: Boolean(path),
+        staleTime: Infinity,
     });
 
-    useEffect(() => {
-        let isCancelled = false;
-
-        getPosterUrl(path, "w342")
-            .then((url) => {
-                if (!isCancelled) setPoster({ path, url });
-            })
-            .catch((error: unknown) => {
-                if (isCancelled) return;
-                console.error("Failed to resolve poster image URL", error);
-                setPoster({ path, url: null });
-            });
-
-        return () => {
-            isCancelled = true;
-        };
-    }, [path]);
-
-    return poster.path === path ? poster.url : null;
+    return path ? (data ?? null) : null;
 };

@@ -1,11 +1,5 @@
+import type { ImageConfig } from "../types";
 import { apiFetch } from "./client";
-
-interface ImageConfig {
-    base_url: string;
-    poster_sizes: string[];
-    backdrop_sizes: string[];
-    profile_sizes: string[];
-}
 
 // The config rarely (if ever) changes, so fetch it once per session and
 // reuse the same promise for every caller.

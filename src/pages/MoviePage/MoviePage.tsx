@@ -1,5 +1,5 @@
 
-import { useEffect, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
 import { ArrowLeft, Star } from "lucide-react";
 import { Link, useParams } from "react-router-dom";
 
@@ -32,27 +32,12 @@ export const MoviePage = () => {
     const { movie, isLoading, error } = useMovie(movieId);
     const similarMovies = useSimilarMovies(movie);
 
-    const [backdropUrl, setBackdropUrl] = useState<string | null>(null);
-
-    useEffect(() => {
-        let cancelled = false;
-
-        const loadBackdrop = async () => {
-            const url = await getBackdropUrl(
-                movie?.backdrop_path ?? null,
-            );
-
-            if (!cancelled) {
-                setBackdropUrl(url);
-            }
-        };
-
-        loadBackdrop();
-
-        return () => {
-            cancelled = true;
-        };
-    }, [movie?.backdrop_path]);
+    const { data: backdropUrl = null } = useQuery({
+        queryKey: ["backdropUrl", movie?.backdrop_path],
+        queryFn: () => getBackdropUrl(movie?.backdrop_path ?? null),
+        enabled: Boolean(movie?.backdrop_path),
+        staleTime: Infinity,
+    });
 
     if (isLoading) {
         return (

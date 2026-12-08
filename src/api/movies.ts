@@ -1,68 +1,20 @@
+import type {
+    Genre,
+    MovieDetail,
+    MovieListItem,
+    MoviesQueryParams,
+    PaginatedResponse,
+    PickedMovie,
+    RandomMoviePickerParams,
+} from "../types";
 import { apiFetch } from "./client";
 
-export interface Genre {
-    id: number;
-    name: string;
-}
-
-export interface MovieListItem {
-    id: number;
-    title: string;
-    genres: string[];
-    release_date: string | null;
-    vote_average: number;
-    poster_path: string | null;
-    trailer_url: string | null;
-}
-
-export interface MovieCastMember {
-  id: number;
-  person_id: number;
-  name: string;
-  profile_path: string | null;
-  character: string;
-  order: number;
-}
-
-export interface StreamingPlatform {
-  id: number;
-  name: string;
-  logo_url: string;
-}
-
-export interface MovieDetail {
-    id: number;
-    title: string;
-    genres: Genre[];
-    cast: MovieCastMember[];
-    release_date: string | null;
-    overview: string;
-    runtime: number | null;
-    vote_average: number;
-    poster_path: string | null;
-    backdrop_path: string | null;
-    average_rating: number;
-    ratings_count: number;
-    trailer_url: string | null;
-    streaming_platforms: StreamingPlatform[];
-}
-
-export interface PaginatedResponse<T> {
-    count: number;
-    next: string | null;
-    previous: string | null;
-    results: T[];
-}
-
-export const getMovies = (params?: {
-    page?: number;
-    genres?: string;
-    search?: string;
-}) => {
+export const getMovies = (params?: MoviesQueryParams) => {
     const query = new URLSearchParams();
     if (params?.page) query.set("page", String(params.page));
     if (params?.genres) query.set("genres", params.genres);
     if (params?.search) query.set("search", params.search);
+    if (params?.actor !== undefined) query.set("actor", String(params.actor));
 
     const queryString = query.toString();
     return apiFetch<PaginatedResponse<MovieListItem>>(
@@ -75,7 +27,6 @@ export const getMovieById = (id: number) =>
 
 const randomInt = (maxExclusive: number) =>
     Math.floor(Math.random() * maxExclusive);
-
 
 export const getRandomMovie = async (): Promise<MovieDetail> => {
     const firstPage = await getMovies({ page: 1 });
@@ -94,3 +45,37 @@ export const getRandomMovie = async (): Promise<MovieDetail> => {
 
     return getMovieById(candidate.id);
 };
+
+export const getGenres = async (): Promise<Genre[]> => {
+    const response = await apiFetch<Genre[] | { results: Genre[] }>("/api/genres/");
+    return Array.isArray(response) ? response : (response?.results ?? []);
+};
+
+export const pickRandomMovie = (params?: RandomMoviePickerParams) => {
+    const query = new URLSearchParams();
+
+    if (params?.genres && params.genres.length > 0) {
+        query.append("genres", params.genres.join(","));
+        if (params.genreMatch) {
+            query.append("genre_match", params.genreMatch);
+        }
+    }
+    if (params?.minRating && params.minRating > 0) {
+        query.append("min_rating", String(params.minRating));
+    }
+    if (params?.yearFrom !== undefined) {
+        query.append("year_from", String(params.yearFrom));
+    }
+    if (params?.yearTo !== undefined) {
+        query.append("year_to", String(params.yearTo));
+    }
+
+    const queryString = query.toString() ? `?${query.toString()}` : "";
+    return apiFetch<PickedMovie>(`/api/movies/random/${queryString}`);
+};
+
+export const rateMovie = (movieId: number, score: number) =>
+    apiFetch<void>(`/api/movies/${movieId}/rating/`, {
+        method: "PUT",
+        body: JSON.stringify({ score }),
+    });

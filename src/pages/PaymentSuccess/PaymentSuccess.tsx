@@ -1,57 +1,43 @@
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { apiFetch } from "../../api/client";
+import { useQuery } from "@tanstack/react-query";
+import { getSubscriptionStatus } from "../../api/payments";
 import styles from './PaymentSuccess.module.scss';
 import { CheckCircle2, Loader2 } from "lucide-react";
 
-interface SubscriptionStatus {
-  is_active: boolean;
-}
-
 export const PaymentSuccess = () => {
-  const [isActive, setIsActive] = useState(false);
-  const [isLoading, setIsLoading] = useState(true);
   const [hasTimeout, setHasTimeout] = useState(false);
   const navigate = useNavigate();
-  
+
+  const { data } = useQuery({
+    queryKey: ["subscriptionStatus"],
+    queryFn: getSubscriptionStatus,
+    refetchInterval: (query) =>
+      query.state.data?.is_active || hasTimeout ? false : 2000,
+  });
+
+  const isActive = Boolean(data?.is_active);
+  const isLoading = !isActive && !hasTimeout;
+
   useEffect(() => {
-    let isMounted = true;
-    
-    const checkSubscription = async () => {
-      try {
-        const data = await apiFetch<SubscriptionStatus>('/api/payment/subscription/');
-        if (!isMounted) return;
+    if (!isActive) return;
 
-        if (data.is_active) {
-          setIsActive(true);
-          setIsLoading(false);
-          setTimeout(() => {
-            navigate('/movie-picker');
-          }, 2500)
-        }
-      } catch (error) {
-        console.error("Checking subscription error:", error);
-      }
-    };
+    const redirectTimer = window.setTimeout(() => {
+      navigate('/movie-picker');
+    }, 2500);
 
-    checkSubscription();
+    return () => window.clearTimeout(redirectTimer);
+  }, [isActive, navigate]);
 
-    const interval = setInterval(checkSubscription, 2000);
+  useEffect(() => {
+    if (isActive) return;
 
-    const timeout = setTimeout(() => {
-      if (isMounted && !isActive) {
-        setIsLoading(false);
-        setHasTimeout(true);
-        clearInterval(interval);
-      }
+    const timeout = window.setTimeout(() => {
+      setHasTimeout(true);
     }, 3000);
 
-    return () => {
-      isMounted = false;
-      clearInterval(interval);
-      clearTimeout(timeout);
-    }
-  }, [navigate, isActive]);
+    return () => window.clearTimeout(timeout);
+  }, [isActive]);
 
 
   return (

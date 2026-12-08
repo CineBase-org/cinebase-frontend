@@ -3,7 +3,7 @@ import {
   AlertCircle, Calendar, ChevronRight, Edit, 
   Film, RefreshCw, Shuffle, Smile, Star 
 } from 'lucide-react';
-import type { PickedMovie } from '../../../../types/movies';
+import type { PickedMovie } from '../../../../types';
 import type { Moodoption } from '../MoodStep';
 import styles from './PreferencesSummary.module.scss';
 
@@ -22,7 +22,7 @@ interface PreferencesSummaryProps {
 
 const TMDB_IMAGE_BASE_URL = 'https://image.tmdb.org/t/p/w500';
 
-const getFullPosterUrl = (path?: string) => {
+const getFullPosterUrl = (path?: string | null) => {
   if (!path) {
     return "https://images.unsplash.com/photo-1485846234645-a62644f84728?q=80&w=400&fit=crop";
   }

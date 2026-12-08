@@ -1,20 +1,7 @@
-import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
-import { apiFetch } from "../api/client";
-
-export interface User {
-  first_name: string;
-  last_name: string;
-  bio: string;
-  location: string;
-  birth_date: string;
-  avatar: string | null;
-  author_avatar?: string | null;
-}
-
-export interface AuthTokens {
-  access: string;
-  refresh: string;
-}
+import { createContext, useContext, useState, type ReactNode } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { getCurrentUser } from "../api/user";
+import type { AuthTokens, User } from "../types";
 
 interface AuthContextType {
   user: User | null;
@@ -24,47 +11,43 @@ interface AuthContextType {
   updateUser: (userData: User) => void;
 }
 
+const AUTH_USER_QUERY_KEY = ["auth", "me"] as const;
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
 
 export const AuthProvider = ({children}: {children: ReactNode}) => {
-  const [user, setUser] = useState<User | null>(null);
-  const [isInitializing, setIsInitializing] = useState(true);
+  const [hasToken, setHasToken] = useState(() =>
+    Boolean(localStorage.getItem("access_token")),
+  );
+  const queryClient = useQueryClient();
+
+  const { data: user = null, isLoading } = useQuery({
+    queryKey: AUTH_USER_QUERY_KEY,
+    queryFn: getCurrentUser,
+    enabled: hasToken,
+    retry: false,
+  });
+
   const updateUser = (userData: User) => {
-    setUser(userData);
+    queryClient.setQueryData(AUTH_USER_QUERY_KEY, userData);
   };
 
-  useEffect(() => {
-    const restoreSession = async () => {
-      const token = localStorage.getItem("access_token");
-      if (token) {
-        try {
-          const userData = await apiFetch<User>("/api/user/me/");
-          setUser(userData);
-        } catch (error) {
-          console.error("Error refresh session", error);
-        }
-      }
-
-      setIsInitializing(false);
-    };
-
-    restoreSession();
-  }, [])
-
   const login = (userData: User, tokens: AuthTokens) => {
-    setUser(userData);
     localStorage.setItem("access_token", tokens.access);
     localStorage.setItem("refresh_token", tokens.refresh);
+    queryClient.setQueryData(AUTH_USER_QUERY_KEY, userData);
+    setHasToken(true);
   };
 
   const logout = () => {
-    setUser(null);
     localStorage.removeItem("access_token");
     localStorage.removeItem("refresh_token");
+    setHasToken(false);
+    queryClient.removeQueries({ queryKey: AUTH_USER_QUERY_KEY });
+    queryClient.removeQueries({ queryKey: ["watchlist"] });
   };
 
-  if (isInitializing) {
+  if (isLoading) {
     return null;
   }
 

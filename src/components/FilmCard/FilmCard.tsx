@@ -2,13 +2,13 @@ import { Play, Star } from "lucide-react";
 import clsx from "clsx";
 import { Link } from "react-router-dom";
 import styles from "./FilmCard.module.scss";
-import type { Film } from "../../types/Film";
+import type { MovieListItem } from "../../types";
 import { AddButton, LinkButton, ShareButton } from "../Button";
 import { usePosterUrl } from "../../hooks/usePosterUrl";
 import { analytics } from "../../services/analytics";
 
 type FilmCardProps = {
-  film: Film;
+  film: MovieListItem;
   className?: string;
 };
 
